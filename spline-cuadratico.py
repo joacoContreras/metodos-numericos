@@ -4,7 +4,8 @@ Ejecución: python3 spline-cuadratico.py
 Entrada: tabla de puntos (x, y), con enteros, decimales o fracciones.
 Cada tramo tiene la forma S_i(x) = a_i*x^2 + b_i*x + c_i.
 Se exige interpolación y continuidad de la primera derivada. Para cerrar
-el sistema se fija a_0 = 0 (primer tramo lineal, S_0''(x) = 0).
+el sistema se fija la primera o segunda derivada en uno de los extremos.
+Por defecto se usa S_0''(x_inicial) = 0 (primer tramo lineal, a_0 = 0).
 Muestra el armado del sistema, las operaciones de Gauss, el conjunto
 solución, las verificaciones y la evaluación interactiva paso a paso.
 No requiere librerías externas y utiliza aritmética racional exacta.
@@ -78,17 +79,36 @@ class Tramo:
     def derivada(self, x: Fraction) -> Fraction:
         return 2 * self.a * x + self.b
 
+    def segunda_derivada(self, x: Fraction) -> Fraction:
+        return 2 * self.a
+
     def ecuacion(self) -> str:
         return formatear_expresion([self.a, self.b, self.c], ["x^2", "x", ""])
 
 
-def construir_sistema(puntos: list[tuple[Fraction, Fraction]]) -> dict:
-    """Arma las 3m ecuaciones para m tramos, en el orden a_0,b_0,c_0,..."""
+def construir_sistema(
+    puntos: list[tuple[Fraction, Fraction]],
+    condicion_borde: tuple[int, Fraction] = (2, Fraction(0)),
+    extremo: str = "inicial",
+) -> dict:
+    """Arma las 3m ecuaciones para m tramos, en el orden a_0,b_0,c_0,...
+
+    La condición es (orden de derivada, valor), con orden 1 o 2.
+    Por ejemplo, (2, Fraction(1)) impone segunda derivada igual a 1.
+    Se aplica a la menor x si extremo es 'inicial', o a la mayor si es 'final'.
+    El spline cuadrático necesita una sola condición de borde.
+    """
     if len(puntos) < 2:
         raise ValueError("Se necesitan al menos 2 puntos para construir el spline.")
     ordenados = sorted((Fraction(x), Fraction(y)) for x, y in puntos)
     if any(izq[0] == der[0] for izq, der in zip(ordenados, ordenados[1:])):
         raise ValueError("Las x deben ser distintas: hay abscisas repetidas.")
+    if extremo not in {"inicial", "final"}:
+        raise ValueError("El extremo debe ser 'inicial' o 'final'.")
+    orden, valor = condicion_borde
+    if orden not in (1, 2):
+        raise ValueError("El orden de la derivada de borde debe ser 1 o 2.")
+    valor = Fraction(valor)
 
     m = len(ordenados) - 1
     n = 3 * m
@@ -120,16 +140,28 @@ def construir_sistema(puntos: list[tuple[Fraction, Fraction]]) -> dict:
             f"2*a_{i - 1}*({x}) + b_{i - 1} = 2*a_{i}*({x}) + b_{i}"
         )
 
-    # Falta una ecuación: se elige el primer tramo de grado <= 1.
+    # Falta una ecuación: se fija una derivada en el extremo elegido.
+    i = 0 if extremo == "inicial" else m - 1
+    x = ordenados[0][0] if extremo == "inicial" else ordenados[-1][0]
+    coeficientes = (
+        [2 * x, Fraction(1), Fraction(0)]
+        if orden == 1 else [Fraction(2), Fraction(0), Fraction(0)]
+    )
     fila = [Fraction(0)] * (n + 1)
-    fila[0] = Fraction(1)
+    fila[3 * i:3 * i + 3] = coeficientes
+    fila[-1] = valor
     matriz.append(fila)
-    condiciones.append("Condición de cierre: S_0''(x) = 2*a_0 = 0, por lo tanto a_0 = 0")
+    primas = "'" * orden
+    condiciones.append(
+        f"Condición de borde: S_{i}{primas}({x}) = {valor}; "
+        f"{formatear_expresion(coeficientes, variables[3 * i:3 * i + 3])} = {valor}"
+    )
     return {
         "puntos": ordenados,
         "variables": variables,
         "matriz": matriz,
         "condiciones": condiciones,
+        "borde": (i, x, orden, valor),
     }
 
 
@@ -150,7 +182,9 @@ def mostrar_sistema(sistema: dict) -> None:
     print(f"\nHay {m} tramos y 3*{m} = {3 * m} incógnitas.")
     print(f"  Interpolación en ambos extremos: 2*{m} = {2 * m} ecuaciones.")
     print(f"  Continuidad de la primera derivada: {m - 1} ecuaciones.")
-    print("  Condición adicional: a_0 = 0 (el primer tramo es lineal).")
+    i, x, orden, valor = sistema["borde"]
+    primas = "'" * orden
+    print(f"  Condición de borde: S_{i}{primas}({x}) = {valor}.")
     print(f"  Total: {2 * m} + {m - 1} + 1 = {3 * m} ecuaciones.")
     print("La continuidad de S ya queda impuesta al interpolar los extremos compartidos.")
 
@@ -235,9 +269,13 @@ def eliminacion_gaussiana(
 
 
 def construir_spline(
-    puntos: list[tuple[Fraction, Fraction]], mostrar_pasos: bool = True
+    puntos: list[tuple[Fraction, Fraction]], mostrar_pasos: bool = True,
+    *,
+    condicion_borde: tuple[int, Fraction] = (2, Fraction(0)),
+    extremo: str = "inicial",
 ) -> dict:
-    sistema = construir_sistema(puntos)
+    """Construye el spline con una condición (orden, valor) en el extremo elegido."""
+    sistema = construir_sistema(puntos, condicion_borde, extremo)
     if mostrar_pasos:
         mostrar_sistema(sistema)
     gauss = eliminacion_gaussiana(sistema["matriz"], sistema["variables"], mostrar_pasos)
@@ -285,7 +323,13 @@ def mostrar_resultado(resultado: dict) -> None:
         x = tramos[i].x1
         izq, der = tramos[i].derivada(x), tramos[i + 1].derivada(x)
         print(f"  Nodo x = {x}: S_{i}'({x}) = {izq}; S_{i + 1}'({x}) = {der}; diferencia = {abs(izq - der)}")
-    print(f"  Condición de cierre: a_0 = {tramos[0].a}")
+    i, x, orden, esperado = resultado["sistema"]["borde"]
+    primas = "'" * orden
+    obtenido = tramos[i].derivada(x) if orden == 1 else tramos[i].segunda_derivada(x)
+    print(
+        f"  Condición de borde: S_{i}{primas}({x}) = {obtenido}; "
+        f"valor pedido = {esperado}; diferencia = {abs(obtenido - esperado)}"
+    )
     print(f"  Residuo máximo del sistema |A*u - d|: {max(abs(r) for r in resultado['residuos'])}")
 
 
@@ -348,6 +392,39 @@ def leer_puntos() -> list[tuple[Fraction, Fraction]]:
     return puntos
 
 
+def leer_condicion_borde(
+    puntos: list[tuple[Fraction, Fraction]],
+) -> tuple[str, tuple[int, Fraction]]:
+    print("\nCONDICIÓN DE BORDE")
+    print("El spline cuadrático necesita una sola condición adicional.")
+    print("Puede fijar la primera (1) o segunda (2) derivada en un extremo.")
+    print("Enter en todas las preguntas usa segunda derivada inicial = 0.")
+    inicial = min(x for x, _ in puntos)
+    final = max(x for x, _ in puntos)
+    print(f"Extremo inicial: x = {inicial}; extremo final: x = {final}.")
+    while True:
+        entrada = input("Extremo [1 = inicial, 2 = final, Enter = 1]: ").strip() or "1"
+        if entrada in {"1", "2"}:
+            extremo = "inicial" if entrada == "1" else "final"
+            x = inicial if entrada == "1" else final
+            break
+        print("Error: ingrese 1 para extremo inicial o 2 para extremo final.")
+    while True:
+        entrada = input("Orden de derivada [1/2, Enter = 2]: ").strip() or "2"
+        if entrada in {"1", "2"}:
+            orden = int(entrada)
+            break
+        print("Error: ingrese 1 para primera derivada o 2 para segunda derivada.")
+    primas = "'" * orden
+    while True:
+        try:
+            entrada = input(f"Valor de S{primas}({x}) [Enter = 0]: ").strip()
+            valor = parsear_numero(entrada or "0")
+            return extremo, (orden, valor)
+        except ValueError as error:
+            print(f"Error: {error}")
+
+
 def menu_evaluacion(tramos: list[Tramo]) -> None:
     print("\n9. EVALUACIÓN DEL SPLINE")
     while True:
@@ -386,7 +463,9 @@ def menu_evaluacion(tramos: list[Tramo]) -> None:
 def main() -> None:
     print("=== INTERPOLACIÓN MEDIANTE SPLINE CUADRÁTICO ===")
     try:
-        resultado = construir_spline(leer_puntos())
+        puntos = leer_puntos()
+        extremo, condicion = leer_condicion_borde(puntos)
+        resultado = construir_spline(puntos, condicion_borde=condicion, extremo=extremo)
         mostrar_resultado(resultado)
         menu_evaluacion(resultado["tramos"])
     except (EOFError, KeyboardInterrupt):
