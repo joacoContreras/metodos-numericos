@@ -10,6 +10,7 @@ from pathlib import Path
 import subprocess
 import sys
 import unittest
+from unittest import mock
 
 RAIZ = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(RAIZ))
@@ -250,6 +251,45 @@ class RefinamientoYConsola(unittest.TestCase):
     def test_fin_de_entrada(self):
         salida = self.ejecutar("integracion-gauss-legendre", [])
         self.assertIn("Programa finalizado", salida)
+
+    def test_simpson_compuesto_entrada_en_codigo(self):
+        modulo = cargar("integracion-simpson-compuesto")
+        puntos = [(0.0, 0.0), (0.5, 0.125), (1.0, 1.0), (1.5, 3.375)]
+        salida = io.StringIO()
+        with (
+            mock.patch.object(modulo, "USAR_ENTRADA_EN_CODIGO", True),
+            mock.patch.object(modulo, "PUNTOS_EN_CODIGO", puntos),
+            mock.patch.object(modulo, "POLITICA_IMPAR_EN_CODIGO", "3/8"),
+            mock.patch.object(modulo, "REFERENCIA_EXACTA_EN_CODIGO", "81/64"),
+            contextlib.redirect_stdout(salida),
+        ):
+            modulo.main()
+        texto = salida.getvalue()
+        self.assertIn("RESULTADO: integral aproximada = 1.265625", texto)
+        self.assertIn("Error absoluto respecto de la referencia: 0", texto)
+
+        salida_func = io.StringIO()
+        with (
+            mock.patch.object(modulo, "USAR_ENTRADA_EN_CODIGO", True),
+            mock.patch.object(modulo, "PUNTOS_EN_CODIGO", []),
+            mock.patch.object(modulo, "FUNCION_EN_CODIGO", "x^3"),
+            mock.patch.object(modulo, "A_EN_CODIGO", 0),
+            mock.patch.object(modulo, "B_EN_CODIGO", 2),
+            mock.patch.object(modulo, "N_EN_CODIGO", 4),
+            contextlib.redirect_stdout(salida_func),
+        ):
+            modulo.main()
+        self.assertIn("RESULTADO: integral aproximada = 4", salida_func.getvalue())
+
+        salida_error = io.StringIO()
+        with (
+            mock.patch.object(modulo, "USAR_ENTRADA_EN_CODIGO", True),
+            mock.patch.object(modulo, "PUNTOS_EN_CODIGO", []),
+            mock.patch.object(modulo, "FUNCION_EN_CODIGO", None),
+            contextlib.redirect_stdout(salida_error),
+        ):
+            modulo.main()
+        self.assertIn("No se pudo completar la integración", salida_error.getvalue())
 
 
 if __name__ == "__main__":

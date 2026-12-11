@@ -16,8 +16,42 @@ import math
 
 from integracion_comun import (
     Funcion, consola_newton_cotes, ejecutar_consola, entero, equiespaciados,
-    formato, mostrar_tabla, numero, panel_simpson, preparar_datos, resultado_final,
+    formato, mostrar_tabla, numero, panel_simpson, parsear_funcion,
+    parsear_numero, preparar_datos, resultado_final,
 )
+
+# --- ENTRADA DESDE EL CÓDIGO (opcional) ---
+# Cambie USAR_ENTRADA_EN_CODIGO = True para ejecutar con estos datos sin usar la consola.
+USAR_ENTRADA_EN_CODIGO = False
+
+# Opción 1: tabla de puntos (x, y). Si no está vacía, se usa en lugar de FUNCION_EN_CODIGO.
+PUNTOS_EN_CODIGO: list[tuple[float, float]] = [
+    # (0.0, 0.0),
+    # (0.5, 0.25),
+    # (1.0, 1.0),
+    (1 , 5.381),
+    (1.1, 6.527),
+    (1.2, 7.636),
+    (1.3, 8.672),
+    (1.4, 9.592),
+    (1.5, 10.333),
+    (1.6, 10.853),
+    (1.7, 11.123),
+    (1.8, 11.134),
+    (1.9, 10.899),
+    (2 , 10.435)
+]
+
+# Opción 2: función (texto como "x^3" o función Python), límites y cantidad de subintervalos n.
+FUNCION_EN_CODIGO: str | Funcion | None = None
+A_EN_CODIGO: float | None = None
+B_EN_CODIGO: float | None = None
+N_EN_CODIGO: int = 2
+
+# Opciones compartidas:
+POLITICA_IMPAR_EN_CODIGO: str = "error"       # "error", "3/8" o "trapecio"
+PERMITIR_DESIGUALES_EN_CODIGO: bool = False   # True si los nodos x no están equiespaciados
+REFERENCIA_EXACTA_EN_CODIGO: float | str | None = None  # Opcional, ej. 0.25 o "1/4"
 
 
 def simpson_compuesto(
@@ -88,7 +122,65 @@ def simpson_compuesto(
                            tabla=tabla, tramos=tramos, politica_impar=politica_impar)
 
 
+def _calcular_desde_codigo() -> dict:
+    """Resuelve Simpson compuesto usando las constantes definidas en el archivo."""
+    if PUNTOS_EN_CODIGO:
+        return simpson_compuesto(
+            puntos=PUNTOS_EN_CODIGO,
+            politica_impar=POLITICA_IMPAR_EN_CODIGO,
+            permitir_desiguales=PERMITIR_DESIGUALES_EN_CODIGO,
+            mostrar_pasos=True,
+        )
+    if FUNCION_EN_CODIGO is None:
+        raise ValueError(
+            "Defina PUNTOS_EN_CODIGO o FUNCION_EN_CODIGO (junto con A_EN_CODIGO y B_EN_CODIGO)."
+        )
+    if A_EN_CODIGO is None or B_EN_CODIGO is None:
+        raise ValueError("Debe definir A_EN_CODIGO y B_EN_CODIGO cuando usa FUNCION_EN_CODIGO.")
+    funcion = (
+        parsear_funcion(FUNCION_EN_CODIGO)
+        if isinstance(FUNCION_EN_CODIGO, str)
+        else FUNCION_EN_CODIGO
+    )
+    return simpson_compuesto(
+        funcion=funcion,
+        a=A_EN_CODIGO,
+        b=B_EN_CODIGO,
+        n=N_EN_CODIGO,
+        politica_impar=POLITICA_IMPAR_EN_CODIGO,
+        permitir_desiguales=PERMITIR_DESIGUALES_EN_CODIGO,
+        mostrar_pasos=True,
+    )
+
+
+def ejecutar_desde_codigo() -> float | None:
+    """Ejecuta Simpson compuesto sin pedir datos por consola."""
+    print("=== REGLA DE SIMPSON COMPUESTA (ENTRADA EN CÓDIGO) ===")
+    print("Integrales definidas con límites finitos. Los cálculos usan coma flotante.")
+    try:
+        valor = _calcular_desde_codigo()["integral"]
+        if REFERENCIA_EXACTA_EN_CODIGO is not None:
+            referencia = (
+                parsear_numero(REFERENCIA_EXACTA_EN_CODIGO)
+                if isinstance(REFERENCIA_EXACTA_EN_CODIGO, str)
+                else numero(REFERENCIA_EXACTA_EN_CODIGO, "Referencia exacta")
+            )
+            error = abs(valor - referencia)
+            print(f"Error absoluto respecto de la referencia: {formato(error)}")
+            if referencia:
+                print(f"Error relativo porcentual: {formato(error / abs(referencia) * 100)} %")
+            else:
+                print("Error relativo porcentual indefinido: referencia igual a cero.")
+        return valor
+    except (ValueError, ArithmeticError) as error:
+        print(f"\nNo se pudo completar la integración: {error}")
+        return None
+
+
 def main() -> None:
+    if USAR_ENTRADA_EN_CODIGO:
+        ejecutar_desde_codigo()
+        return
     ejecutar_consola("REGLA DE SIMPSON COMPUESTA", lambda: consola_newton_cotes(
         simpson_compuesto, compuesta=True, simpson=True))
 
