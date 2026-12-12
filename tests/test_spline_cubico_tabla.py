@@ -27,6 +27,38 @@ SC_EXACTO = cargar_modulo("spline_cubico_exacto", "spline-cubico.py")
 
 
 class SplineCubicoTablaTests(unittest.TestCase):
+    def test_diferencias_finitas_usa_operadores_locales_de_bajo_orden(self):
+        filas = SCT.derivadas_diferencias_finitas(
+            [0.0, 1.0, 2.0, 3.0],
+            [0.0, 1.0, 4.0, 9.0],
+        )
+
+        self.assertEqual([fila["operador"] for fila in filas],
+                         ["adelante", "centrada", "centrada", "atrás"])
+        self.assertEqual([fila["error_truncamiento"] for fila in filas],
+                         ["O(h)", "O(h^2)", "O(h^2)", "O(h)"])
+        self.assertEqual([fila["derivada"] for fila in filas], [1.0, 2.0, 4.0, 5.0])
+
+    def test_diferencias_finitas_rechaza_tablas_no_equiespaciadas(self):
+        with self.assertRaisesRegex(ValueError, "equiespaciados"):
+            SCT.derivadas_diferencias_finitas([0.0, 1.0, 3.0], [0.0, 1.0, 9.0])
+
+    def test_tabla_de_derivadas_se_calcula_desde_las_aproximaciones_spline(self):
+        res = SCT.resolver_spline_tabla(
+            puntos=[(0.0, 1.0), (1.0, 4.0)],
+            h=0.25,
+            mostrar_pasos=False,
+        )
+
+        derivadas = res["tabla_equiespaciada"]["tabla_derivadas"]
+        self.assertEqual(len(derivadas), 5)
+        self.assertEqual(
+            [fila["operador"] for fila in derivadas],
+            ["adelante", "centrada", "centrada", "centrada", "atrás"],
+        )
+        for fila in derivadas:
+            self.assertAlmostEqual(fila["derivada"], 3.0, places=12)
+
     def test_coincide_con_spline_exacto_en_nodos_no_equiespaciados(self):
         puntos_frac = [
             (Fraction(0), Fraction(1)),
@@ -187,6 +219,7 @@ class SplineCubicoTablaTests(unittest.TestCase):
         self.assertIn("6. CÁLCULO PASO A PASO DE LOS COEFICIENTES DE CADA TRAMO", salida)
         self.assertIn("9. GENERACIÓN PASO A PASO DE LA TABLA EQUIESPACIADA", salida)
         self.assertIn("10. TABLA EQUIESPACIADA CON SPLINE CÚBICO", salida)
+        self.assertIn("11. DERIVADAS DEL SPLINE POR DIFERENCIAS FINITAS", salida)
         self.assertIn("Error abs.", salida)
         self.assertIn("Error rel. (%)", salida)
 

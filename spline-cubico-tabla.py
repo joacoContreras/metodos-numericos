@@ -12,6 +12,8 @@ Resuelve el spline mediante el sistema tridiagonal de segundas derivadas (M_i)
 por eliminación gaussiana paso a paso, muestra cada tramo S_i(x) (forma local y
 expandida), verifica interpolación/continuidad y genera la tabla equiespaciada
 para un paso h dado mostrando x, S(x), f(x) exacto y los errores.
+También calcula una tabla de derivadas del spline mediante diferencias finitas
+hacia adelante, centradas y hacia atrás según la posición en la malla.
 """
 
 from __future__ import annotations
@@ -675,6 +677,50 @@ def _buscar_en_tabla(
     return None
 
 
+def derivadas_diferencias_finitas(
+    xs: Sequence[float], valores: Sequence[float],
+) -> list[dict]:
+    """Usa diferencias unilaterales O(h) en bordes y centradas O(h^2) en interiores."""
+    if len(xs) != len(valores) or len(xs) < 2:
+        raise ValueError("Se requieren al menos 2 pares (x, f(x)) de igual longitud.")
+
+    x_vals = [numero(x, "x") for x in xs]
+    f_vals = [numero(valor, "f(x)") for valor in valores]
+    if any(x_vals[i] >= x_vals[i + 1] for i in range(len(x_vals) - 1)):
+        raise ValueError("Los valores de x deben estar estrictamente crecientes.")
+
+    h = x_vals[1] - x_vals[0]
+    tolerancia = TOLERANCIA_MALLA * max(1.0, abs(h), abs(x_vals[-1] - x_vals[0]))
+    if any(
+        not math.isclose(x_vals[i + 1] - x_vals[i], h, rel_tol=1e-9, abs_tol=tolerancia)
+        for i in range(1, len(x_vals) - 1)
+    ):
+        raise ValueError("Los valores de x deben estar equiespaciados.")
+
+    resultados = []
+    for i, (x, valor) in enumerate(zip(x_vals, f_vals)):
+        if i == 0:
+            derivada = (f_vals[1] - f_vals[0]) / h
+            operador, error_truncamiento = "adelante", "O(h)"
+        elif i == len(x_vals) - 1:
+            derivada = (f_vals[i] - f_vals[i - 1]) / h
+            operador, error_truncamiento = "atrás", "O(h)"
+        else:
+            derivada = (f_vals[i + 1] - f_vals[i - 1]) / (2.0 * h)
+            operador, error_truncamiento = "centrada", "O(h^2)"
+        resultados.append(
+            {
+                "i": i,
+                "x": x,
+                "valor": valor,
+                "derivada": numero(derivada, "Derivada aproximada"),
+                "operador": operador,
+                "error_truncamiento": error_truncamiento,
+            }
+        )
+    return resultados
+
+
 def generar_tabla_equiespaciada(
     tramos: Sequence[TramoCubico],
     h: float,
@@ -803,6 +849,21 @@ def generar_tabla_equiespaciada(
             ]
         )
 
+    derivadas = derivadas_diferencias_finitas(
+        xs, [fila["S"] for fila in filas_resultado]
+    )
+    tabla_derivadas = [
+        {
+            "i": fila["i"],
+            "x": fila["x"],
+            "S": fila["valor"],
+            "derivada": fila["derivada"],
+            "operador": fila["operador"],
+            "error_truncamiento": fila["error_truncamiento"],
+        }
+        for fila in derivadas
+    ]
+
     resumen = {
         "cantidad_evaluados": len(xs),
         "cantidad_con_exacto": len(errores_abs_validos),
@@ -839,10 +900,27 @@ def generar_tabla_equiespaciada(
                 f"  Error absoluto medio (MAE): {formato(normalizar_cero(resumen['mae']), 10)}\n"
                 f"  Raíz del error cuadrático medio (RMSE): {formato(normalizar_cero(resumen['rmse']), 10)}"
             )
+        imprimir_tabla(
+            "11. DERIVADAS DEL SPLINE POR DIFERENCIAS FINITAS",
+            ["i", "x", "S(x)", "Operador", "S'_h(x)", "Error de truncamiento"],
+            [
+                [
+                    str(fila["i"]),
+                    formato(fila["x"], 10),
+                    formato(fila["S"], 10),
+                    fila["operador"],
+                    formato(fila["derivada"], 10),
+                    fila["error_truncamiento"],
+                ]
+                for fila in tabla_derivadas
+            ],
+            [">", ">", ">", "<", ">", "<"],
+        )
 
     return {
         "malla": malla_info,
         "filas": filas_resultado,
+        "tabla_derivadas": tabla_derivadas,
         "resumen": resumen,
     }
 
