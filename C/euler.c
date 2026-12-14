@@ -1,0 +1,19 @@
+#include "comun.h"
+
+/* Edite f(x,y) para representar y' = f(x,y). */
+static double f(double x, double y) { (void)x; return y; }
+
+int main(void)
+{
+    double x = leer_real("x inicial: "), y = leer_real("y inicial: ");
+    double xf = leer_real("x final: ");
+    int n = leer_entero("Cantidad de pasos: ", 1, 1000000), i;
+    double h = (xf - x) / n;
+    printf(" paso\t x\t\t y\n%5d\t%.10g\t%.10g\n", 0, x, y);
+    for (i = 1; i <= n; ++i) {
+        y += h * f(x, y);
+        x = (i == n) ? xf : x + h;
+        printf("%5d\t%.10g\t%.10g\n", i, x, y);
+    }
+    return EXIT_SUCCESS;
+}
